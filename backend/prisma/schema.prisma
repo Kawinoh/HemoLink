@@ -1,0 +1,261 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DONOR
+  HOSPITAL
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum EntityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EligibilityStatus {
+  ELIGIBLE
+  TEMPORARILY_INELIGIBLE
+  PERMANENTLY_INELIGIBLE
+}
+
+enum BloodGroup {
+  A
+  B
+  AB
+  O
+}
+
+enum RhFactor {
+  POSITIVE
+  NEGATIVE
+}
+
+enum ComponentType {
+  WHOLE_BLOOD
+  RED_CELLS
+  PLASMA
+  PLATELETS
+}
+
+enum BloodUnitStatus {
+  AVAILABLE
+  RESERVED
+  ISSUED
+  EXPIRED
+  DISCARDED
+}
+
+enum RequestPriority {
+  NORMAL
+  HIGH
+  EMERGENCY
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+enum AlertPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AlertStatus {
+  ACTIVE
+  RESOLVED
+  CANCELLED
+}
+
+model User {
+  id                    Int             @id @default(autoincrement())
+  fullName              String
+  email                 String          @unique
+  passwordHash          String
+  role                  Role            @default(DONOR)
+  phone                 String?
+  status                UserStatus      @default(ACTIVE)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  donor                 Donor?
+  hospital              Hospital?
+  createdAlerts         Alert[]         @relation("AlertCreator")
+  requestedBloodRequests BloodRequest[] @relation("RequestCreator")
+  auditLogs             AuditLog[]
+
+  @@index([role, status])
+}
+
+model Donor {
+  id               Int               @id @default(autoincrement())
+  userId           Int               @unique
+  bloodGroup       BloodGroup
+  rhFactor         RhFactor
+  dateOfBirth      DateTime
+  gender           String
+  address          String
+  healthStatus     String
+  eligibilityStatus EligibilityStatus @default(ELIGIBLE)
+  lastDonationDate DateTime?
+  locationId       Int?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location         Location?         @relation(fields: [locationId], references: [id])
+  bloodUnits       BloodUnit[]
+  donationRecords  DonationRecord[]
+
+  @@index([bloodGroup, rhFactor, locationId])
+}
+
+model Hospital {
+  id        Int          @id @default(autoincrement())
+  userId    Int          @unique
+  name      String
+  email     String       @unique
+  phone     String
+  address   String
+  locationId Int
+  status    EntityStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location  Location     @relation(fields: [locationId], references: [id])
+  requests  BloodRequest[]
+
+  @@index([locationId, status])
+}
+
+model Location {
+  id          Int           @id @default(autoincrement())
+  name        String        @unique
+  address     String
+  contactInfo String?
+  status      EntityStatus  @default(ACTIVE)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  donors      Donor[]
+  hospitals   Hospital[]
+  bloodUnits  BloodUnit[]
+  requests    BloodRequest[]
+  alerts      Alert[]
+
+  @@index([status])
+}
+
+model BloodUnit {
+  id             Int             @id @default(autoincrement())
+  donorId        Int
+  bloodGroup     BloodGroup
+  rhFactor       RhFactor
+  componentType  ComponentType   @default(WHOLE_BLOOD)
+  quantity       Int
+  collectionDate DateTime
+  expiryDate     DateTime
+  status         BloodUnitStatus @default(AVAILABLE)
+  locationId     Int
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  donor          Donor           @relation(fields: [donorId], references: [id])
+  location       Location        @relation(fields: [locationId], references: [id])
+  requestItems   RequestBloodUnit[]
+  donationRecord DonationRecord?
+
+  @@index([bloodGroup, rhFactor, status, locationId])
+  @@index([expiryDate, status])
+}
+
+model BloodRequest {
+  id           Int             @id @default(autoincrement())
+  hospitalId   Int
+  requestedBy  Int?
+  bloodGroup   BloodGroup
+  rhFactor     RhFactor
+  quantity     Int
+  priority     RequestPriority @default(NORMAL)
+  status       RequestStatus   @default(PENDING)
+  requestDate  DateTime        @default(now())
+  fulfilledDate DateTime?
+  locationId   Int
+  notes        String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  hospital     Hospital        @relation(fields: [hospitalId], references: [id])
+  requester    User?           @relation("RequestCreator", fields: [requestedBy], references: [id], onDelete: SetNull)
+  location     Location        @relation(fields: [locationId], references: [id])
+  allocations  RequestBloodUnit[]
+
+  @@index([status, priority, locationId])
+}
+
+model RequestBloodUnit {
+  id         Int         @id @default(autoincrement())
+  requestId  Int
+  bloodUnitId Int
+  allocatedAt DateTime   @default(now())
+  request    BloodRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  bloodUnit  BloodUnit    @relation(fields: [bloodUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, bloodUnitId])
+}
+
+model Alert {
+  id         Int           @id @default(autoincrement())
+  title      String
+  message    String
+  bloodGroup BloodGroup?
+  priority   AlertPriority @default(MEDIUM)
+  status     AlertStatus   @default(ACTIVE)
+  locationId Int?
+  createdBy  Int
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  location   Location?     @relation(fields: [locationId], references: [id])
+  creator    User          @relation("AlertCreator", fields: [createdBy], references: [id])
+
+  @@index([status, priority, locationId])
+}
+
+model DonationRecord {
+  id           Int      @id @default(autoincrement())
+  donorId      Int
+  bloodUnitId  Int      @unique
+  donationDate DateTime
+  remarks      String?
+  createdAt    DateTime @default(now())
+  donor        Donor    @relation(fields: [donorId], references: [id])
+  bloodUnit    BloodUnit @relation(fields: [bloodUnitId], references: [id])
+
+  @@index([donorId, donationDate])
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int?
+  action      String
+  entityType  String
+  entityId    Int?
+  description String
+  createdAt   DateTime @default(now())
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([userId, createdAt])
+}
